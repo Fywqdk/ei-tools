@@ -1,0 +1,14 @@
+services:
+  ei-tools:
+    build: .
+    container_name: ei-tools
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1" # reverse proxies in front (Pangolin/Traefik = 1); 0 if visitors reach it directly
+    ports:
+      - "127.0.0.1:8000:8000" # only this machine; remove it if the proxy shares a Docker network with it
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 300

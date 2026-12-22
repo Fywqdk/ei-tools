@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Missing Contracts</title>
+<link rel="stylesheet" href="../shared/nav.css">
+<script src="../shared/protobuf.min.js"></script>
+<script src="app.js"></script>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --fg:#1d1d1f; --muted:#6b6b70; --line:#e4e4e0; --accent:#c2410c;
+          --pe:#7c3aed; --ok:#15803d; --warn:#b45309; --err:#b91c1c; --series-1:#2a78d6; --series-2:#eb6834; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141416; --card:#1d1d20; --fg:#ececee; --muted:#9a9aa2; --line:#2e2e33;
+          --accent:#fb923c; --pe:#c4b5fd; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; --series-1:#3987e5; --series-2:#d95926; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  p.lead { color:var(--muted); margin:0 0 20px; } p.lead a { color:var(--accent); }
+  form, .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input[type=text] { flex:1 1 260px; padding:10px 12px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); }
+  button { padding:10px 18px; font:inherit; font-weight:600; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  select { padding:6px 8px; font:inherit; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
+  label { color:var(--muted); font-size:14px; display:inline-flex; gap:6px; align-items:center; }
+  #status { margin:12px 0; color:var(--muted); min-height:1.4em; }
+  #status.error { color:var(--err); }
+  .controls { margin:16px 0; gap:16px; }
+  .overview { display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:stretch; }
+  @media (max-width:760px) { .overview { grid-template-columns:1fr; } }
+  #summary { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px,1fr)); gap:8px; align-content:start; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat b { display:block; font-size:19px; font-variant-numeric:tabular-nums; }
+  .chart { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:0; }
+  .chart h2 { font-size:14px; margin:0; }
+  .chart .empty { padding:24px 0; }
+  .chart-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; align-items:baseline; margin-bottom:4px; }
+  .legend { display:flex; gap:12px; font-size:12.5px; color:var(--muted); }
+  .sw { display:inline-block; width:12px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .sw.s1 { background:var(--series-1); } .sw.s2 { background:var(--series-2); }
+  .chart-body { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; touch-action:pan-y; }
+  .chart .grid line { stroke:var(--line); stroke-width:1; }
+  .chart .axis text, .chart .dl .muted { fill:var(--muted); font-size:11px; }
+  .chart .axis .base { stroke:var(--muted); stroke-width:1; opacity:.5; }
+  .chart .line { fill:none; stroke-width:2; stroke-linejoin:round; }
+  .chart .line.s1, .chart .dot.s1 { stroke:var(--series-1); } .chart .line.s2, .chart .dot.s2 { stroke:var(--series-2); }
+  .chart .halo { fill:none; stroke:var(--card); stroke-width:5; stroke-linejoin:round; }
+  .chart .dl { fill:var(--fg); font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .chart .cross { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; }
+  .chart .dot { fill:var(--card); stroke-width:2; }
+  .tip { position:absolute; top:4px; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 8px;
+         font-size:12.5px; box-shadow:0 2px 8px rgba(0,0,0,.12); pointer-events:none; width:max-content; max-width:min(240px, 70%); }
+  .tip b { font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:13px; }
+  .tablewrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+  table { width:100%; border-collapse:collapse; min-width:720px; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  tr:last-child td { border-bottom:0; }
+  .name { font-weight:600; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  img.egg { width:28px; height:28px; flex:none; object-fit:contain; }
+  .sub { color:var(--muted); font-size:12.5px; }
+  .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); white-space:nowrap; }
+  .tag.never { color:var(--accent); border-color:currentColor; }
+  .tag.incomplete { color:var(--warn); border-color:currentColor; }
+  .tag.cegg { color:var(--pe); border-color:currentColor; margin-top:4px; }
+  .tag.cegg.maxed { color:var(--muted); border-color:var(--line); }
+  .tag.active { color:var(--ok); border-color:currentColor; text-decoration:none; margin-left:6px; }
+  td a { color:var(--accent); }
+  ul.rewards { margin:0; padding-left:18px; }
+  ul.rewards li.pe { color:var(--pe); font-weight:600; }
+  .pred { font-weight:600; font-variant-numeric:tabular-nums; }
+  .pred.now { color:var(--ok); } .pred.soon { color:var(--ok); } .pred.overdue { color:var(--warn); } .pred.unknown { color:var(--muted); }
+  .empty { text-align:center; color:var(--muted); padding:32px; }
+  .note { color:var(--muted); font-size:13px; margin-top:16px; }
+  .note a { color:var(--accent); }
+  .demo { margin:0 0 8px; padding:10px 12px; border:1px dashed var(--accent); border-radius:8px; font-size:14px; }
+  .demo a { color:var(--accent); }
+  .credits { margin-top:32px; padding-top:16px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+  .credits h2 { font-size:14px; color:var(--fg); margin:0 0 8px; }
+  .credits ul { margin:0 0 8px; padding-left:18px; } .credits li { margin-bottom:6px; }
+  .credits a { color:var(--accent); }
+</style>
+</head>
+<body>
+<nav class="site" aria-label="EI Tools"><a href="../">EI Tools</a><a href="../contracts/" aria-current="page">Missing Contracts</a><a href="../materials/">Material Farming</a><a href="../soul-eggs/">Soul Eggs</a></nav>
+<main>
+  <h1>Missing Contracts</h1>
+  <p class="lead">See which Egg, Inc. contracts you are missing, what they reward, and when they are expected to return. No ID at hand? <a href="?demo">See a demo</a>.</p>
+  <form id="form">
+    <input id="eid" type="text" placeholder="EI1234567890123456" autocomplete="off" spellcheck="false" aria-label="Egg Inc ID">
+    <button id="go" type="submit">Check</button>
+  </form>
+  <p id="demo-note" class="demo" hidden>This is a demo with saved data. <a href="./">Look up your own Egg, Inc. ID</a>.</p>
+  <div id="status"></div>
+  <section id="results" hidden>
+    <div class="overview">
+      <div id="summary"></div>
+      <div id="pe-chart" class="chart"></div>
+    </div>
+    <div class="controls">
+      <label>Grade <select id="grade"><option value="1">C</option><option value="2">B</option><option value="3">A</option><option value="4">AA</option><option value="5">AAA</option></select></label>
+      <label>Sort <select id="sort"><option value="pred">Expected date</option><option value="pe">Most PE</option><option value="name">Name</option></select></label>
+      <label><input type="checkbox" id="f-never" checked> Never played</label>
+      <label><input type="checkbox" id="f-incomplete" checked> Incomplete</label>
+      <label><input type="checkbox" id="f-pe"> PE only</label>
+      <label>Colleggtibles <select id="f-cegg"><option value="all">All contracts</option><option value="any">Colleggtible eggs only</option><option value="notmax">Colleggtibles not maxed</option></select></label>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Contract</th><th>Status</th><th>Missing rewards</th><th>Expected</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note">Rewards are from the contract's latest release at the selected grade. Expected dates follow the rotation rules from <a href="https://docs.google.com/spreadsheets/d/12S27vKAJW4P1odWh0CtfEZftv5rI9m2VG6A4122qkrA/htmlview" target="_blank" rel="noopener">Magma &amp; Sudomeapizza's contract predictor</a>, calculated from the contract list: contracts without PE return one per Wednesday, PE contracts on Fridays in two queues (last run Ultra or not), oldest first. Ultra is expected to alternate; without Ultra, an Ultra contract is expected at its run after that. Contracts drop at 09:00 Pacific time. Active co-ops link to <a href="https://eicoop-carpet.netlify.app/" target="_blank" rel="noopener">Wasmegg-Carpet's coop tracker</a>, and the expected completion time is calculated the same way as there (current rate, adjusted for offline time). Contract data: wasmegg-carpet/egg.</p>
+  </section>
+  <footer class="credits">
+    <h2>Credits</h2>
+    <ul>
+      <li><b><a href="https://docs.google.com/spreadsheets/d/12S27vKAJW4P1odWh0CtfEZftv5rI9m2VG6A4122qkrA/htmlview" target="_blank" rel="noopener">Magma &amp; Sudomeapizza's contract predictor</a></b> – the expected return dates and Ultra predictions use the rotation rules worked out in their sheet, now calculated automatically here with Magma's blessing. Without their work this page could not predict anything.</li>
+      <li><b><a href="https://wasmegg-carpet.netlify.app/" target="_blank" rel="noopener">Wasmegg-Carpet</a></b> by <a href="https://github.com/carpetsage" target="_blank" rel="noopener">CarpetSage</a>, built on <a href="https://github.com/fanaticscripter/egg" target="_blank" rel="noopener">wasmegg</a> by <a href="https://github.com/fanaticscripter" target="_blank" rel="noopener">@mk2 (fanaticscripter)</a> – the contract catalogue, <code>ei.proto</code>, the API calls and the logic from <i>past-contracts</i> and the <a href="https://eicoop-carpet.netlify.app/" target="_blank" rel="noopener">coop tracker</a> are taken or ported from there, and the egg icons are loaded from its asset host (<a href="https://github.com/wasmegg-carpet/egg" target="_blank" rel="noopener">wasmegg-carpet/egg</a>, MIT licence).</li>
+    </ul>
+    <p>Not affiliated with Auxbrain. Egg, Inc. is a trademark of Auxbrain Inc.</p>
+  </footer>
+</main>
+</body>
+</html>

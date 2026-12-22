@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soul Egg Calculator</title>
+<meta name="claude:search" content="Egg, Inc. soul egg calculator. Enter soul eggs, prophecy eggs and truth eggs, choose artifacts and a boost budget, and see an estimated number of soul eggs per prestige for preloaded, all-in-one, multistige and lunar prestiges, with the best boosts, artifact set and leg plan for each.">
+<link rel="stylesheet" href="../shared/nav.css">
+<style>
+  :root { color-scheme:light dark; --bg:light-dark(#f7f7f5,#141416); --card:light-dark(#fff,#1d1d20); --fg:light-dark(#1d1d1f,#ececee); --muted:light-dark(#63636a,#9a9aa2);
+          --line:light-dark(#e4e4e0,#2e2e33); --accent:light-dark(#c2410c,#fb923c); --on-accent:light-dark(#fff,#1d1d20); --err:light-dark(#b91c1c,#f87171); --warn:light-dark(#b45309,#fbbf24);
+          --bar:light-dark(#2a78d6,#3987e5); --hl:light-dark(#fff4e8,#2a2118); }
+  :root[data-theme=light] { color-scheme:light; } :root[data-theme=dark] { color-scheme:dark; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:24px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 10px; } h3 { font-size:14px; margin:0 0 6px; }
+  p.lead { color:var(--muted); margin:0 0 20px; max-width:75ch; }
+  form, .row { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
+  input, select { font:inherit; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); padding:6px 8px; }
+  input[type=text] { width:110px; } input[type=number] { width:76px; font-variant-numeric:tabular-nums; }
+  #form { margin-bottom:12px; }
+  #eid { flex:1 1 260px; padding:10px 12px; border-radius:8px; }
+  input.bad { border-color:var(--err); }
+  button { padding:10px 18px; font:inherit; font-weight:600; border:0; border-radius:8px; background:var(--accent); color:var(--on-accent); cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  label { color:var(--muted); font-size:14px; display:inline-flex; gap:6px; align-items:center; }
+  #status { margin:12px 0; color:var(--muted); } #status:empty { display:none; } #status.error { color:var(--err); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; } .grid2 > .card { margin:0; }
+  @media (max-width:860px) { .grid2 { grid-template-columns:minmax(0,1fr); } }
+  .muted { color:var(--muted); } .small { font-size:13px; } .warn { color:var(--warn); }
+  .summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; margin:16px 0 12px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat b { display:block; font-size:21px; font-variant-numeric:tabular-nums; } .stat span { color:var(--muted); font-size:13px; }
+  .tablewrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { padding:8px 9px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { font-size:12.5px; color:var(--muted); font-weight:600; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr:last-child > td { border-bottom:0; }
+  #results tr[data-id] { cursor:pointer; } tr.best > td { background:var(--hl); }
+  #results tr[data-id] button { all:unset; cursor:pointer; font-weight:600; } #results tr[data-id] button:focus-visible { outline:2px solid var(--accent); }
+  .bar { display:inline-block; height:8px; width:90px; background:var(--line); border-radius:4px; overflow:hidden; margin-left:8px; } .bar i { display:block; height:100%; background:var(--bar); }
+  @media (max-width:600px) { #results .bar { display:none; } }
+  @media (max-width:600px) { #results .bar { display:none; } #results > thead th:first-child { white-space:normal; } #results tr[data-id] > td:first-child { white-space:normal; } }
+  .picks { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); gap:10px 16px; }
+  .picks > div { display:grid; gap:6px; align-content:start; } .picks select { width:100%; } .picks label { display:grid; gap:4px; }
+  .picks .stones { display:grid; gap:4px; padding-left:14px; border-left:2px solid var(--line); } .picks .stones select { font-size:13.5px; }
+  button.quiet { padding:5px 10px; font-size:13px; font-weight:500; background:transparent; color:var(--accent); border:1px solid var(--line); margin-top:8px; }
+  .detail > td { white-space:normal; background:var(--bg); padding:14px 12px; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:16px 24px; max-width:calc(100vw - 58px); } .cols ul { margin:0; padding-left:18px; }
+  .cols table { font-size:13px; } .cols th, .cols td { padding:4px 6px; }
+  details summary { cursor:pointer; color:var(--muted); font-size:14px; }
+  details .row { margin-top:10px; }
+  footer { margin-top:28px; font-size:12.5px; color:var(--muted); } a { color:inherit; }
+</style>
+</head>
+<body>
+<nav class="site" aria-label="EI Tools"><a href="../">EI Tools</a><a href="../contracts/">Missing Contracts</a><a href="../materials/">Material Farming</a><a href="../soul-eggs/" aria-current="page">Soul Eggs</a></nav>
+<main>
+  <h1>Soul Egg Calculator</h1>
+  <p class="lead">How many soul eggs does a prestige actually give? An estimate for each way to prestige in Egg, Inc., with the best artifacts and boosts for it.</p>
+
+  <form id="form">
+    <input type="text" id="eid" placeholder="Egg, Inc. ID (EI1234567890123456) – optional" aria-label="Egg, Inc. ID" autocomplete="off" spellcheck="false">
+    <button id="go" type="submit">Load from player</button>
+  </form>
+  <div id="status" role="status"></div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>You</h2>
+      <div class="row">
+        <label title="Units as in the game: Q = 10¹⁸, s = 10²¹, S = 10²⁴">Soul eggs <input type="text" id="se" autocomplete="off" spellcheck="false"></label>
+        <label>Prophecy eggs <input type="number" id="pe" min="0" max="500"></label>
+        <label>Truth eggs <input type="number" id="te" min="0" max="490"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label>Permit <select id="permit"><option value="pro">Pro</option><option value="standard">Standard</option></select></label>
+        <label>Colleggtibles <select id="coll"><option value="max">all maxed</option><option value="none">none</option><option value="player" hidden>mine</option><option value="custom">custom</option></select></label>
+      </div>
+      <p class="small muted" id="eb" style="margin:10px 0 0"></p>
+      <details style="margin-top:10px"><summary>Epic research</summary><div class="row" id="epic"></div></details>
+    </section>
+    <section class="card">
+      <h2>Artifacts, boosts &amp; events</h2>
+      <div class="row">
+        <label>Artifacts <select id="gear"><option value="legendary">Best in the game (T4 legendary)</option><option value="epic">T4 epic or below</option><option value="common">T4 common, no stones</option><option value="mine" hidden>My inventory</option><option value="custom">Custom</option></select></label>
+        <label title="Price of one set of boosts at full price. Filling the habs before a preload costs 20K extra.">Boosts up to <select id="budget">
+          <option value="35000">35K GE</option><option value="65000">65K GE</option><option value="80000">80K GE</option><option value="125000">125K GE</option><option value="1000000">no limit</option></select></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label>Prestige event <select id="prestigeEvent"><option value="1">none</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option><option value="10">10×</option></select></label>
+        <label>Earnings event <select id="earningsEvent"><option value="1">none</option><option value="2">2×</option><option value="3">3×</option></select></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label><input type="checkbox" id="dili"> start boosts with a dilithium set</label>
+        <label><input type="checkbox" id="longer"> 2× boost duration event</label>
+        <label><input type="checkbox" id="video"> video doubler</label>
+      </div>
+      <details style="margin-top:10px"><summary>How you play</summary>
+        <div class="row">
+          <label title="From tapping Prestige until you are back on Universe with research and habs done">Rebuild time per leg <input type="number" id="rebuild" min="30" max="600" step="5"> s</label>
+          <label title="How much of the rebuild passes before the hatcheries run at full speed">of which before hatcheries <input type="number" id="hatchDelay" min="0" max="600" step="5"> s</label>
+          <label title="Running chicken bonus, average share of the maximum">Running chickens kept at <input type="number" id="rcbUptime" min="5" max="100" step="5"> %</label>
+          <label title="Time from 1x to the maximum running chicken bonus">RCB ramp-up <input type="number" id="rcbRamp" min="0" max="120" step="5"> s</label>
+          <label title="Trains with 10 cars bought in each later leg">Trains per leg <input type="number" id="trains" min="1" max="17"></label>
+          <label title="Wear chalice, monocle and life stones while rebuilding, then switch to the prestige set"><input type="checkbox" id="ihrSet"> swap to a hatchery set while rebuilding</label>
+        </div>
+      </details>
+    </section>
+  </div>
+
+  <section class="card" id="coll-card" hidden>
+    <h2>Custom colleggtibles</h2>
+    <p class="small muted">Set by the largest farm you have reached with that egg. Eggs that only lower prices are left out: they don't change the result.</p>
+    <div class="picks" id="coll-edit"></div>
+  </section>
+  <section class="card" id="gear-card" hidden>
+    <h2>Custom artifacts and stones</h2>
+    <p class="small muted">Used for every strategy, so running chickens and lunar need different sets to do well. To start from a suggested set, open a strategy below and press “Edit this set”.</p>
+    <h3>Prestige set</h3><div class="picks" id="edit-prestige"></div>
+    <div id="hatchery-wrap"><h3 style="margin-top:14px">Hatchery set while rebuilding (multistige)</h3><div class="picks" id="edit-hatchery"></div></div>
+    <div id="dili-wrap"><h3 style="margin-top:14px">Dilithium stones when starting the boosts</h3><div class="row" id="edit-dili"></div></div>
+  </section>
+
+  <div id="summary" class="summary"></div>
+  <p id="note" class="small warn" hidden></p>
+  <div class="tablewrap"><table id="results">
+    <thead><tr><th>Strategy</th><th class="num">Soul eggs per boost set</th><th class="num">Prestiges</th><th class="num">Per prestige</th><th class="num" title="Same gear, but 30 s slower rebuilds and running chickens at 80% of your setting">If slower</th><th class="num">Your SE</th><th class="num">Boosts</th><th class="num">SE per 100K GE</th></tr></thead>
+    <tbody></tbody></table></div>
+  <p class="small muted">Click a strategy for its boosts, artifacts and leg plan.</p>
+
+  <details style="margin-top:16px">
+    <summary>How it is calculated, and how sure it is</summary>
+    <div class="card small">
+      <p><b>Earnings</b> = chickens × eggs laid × egg value × earnings bonus × boosts × artifacts × colleggtibles, added up second by second, on Universe with all common research maxed. Online that is multiplied by the running chicken bonus, offline by the away earnings bonus.</p>
+      <p><b>Soul eggs</b> = 10<sup>−1.26</sup> × earnings<sup>0.21</sup> × Prestige Bonus × event (above 10<sup>60</sup>; the game's lower brackets are used below that). Soul beacons and the Phoenix feather multiply the earnings, so a 500× soul beacon gives 3.7× the soul eggs.</p>
+      <p><b>Multistige:</b> the first leg starts on a finished farm. Each later leg loses the rebuild time, during which the hatcheries fill the habs and earnings are ignored. The number of legs and their length are chosen to give the most soul eggs, with at least 60 s offline (lunar) or 30 s of running chickens.</p>
+      <p><b>Boosts swapped:</b> three 50× boost beacons run throughout. Prisms run while rebuilding and are replaced by a bird feed and a soul beacon before you go offline. It ignores the boost limit.</p>
+      <p><b>Checked against</b> the Egg, Inc. wiki: egg value, laying rate, shipping, hab space and earnings bonus match its worked example exactly. For lunar multistiges the wiki gives 220% and 410% of a single lunar prestige (10 and 25 minutes); the model gives 221% and 411%. With swapped boosts it gives 278% and 504% where the wiki says about 260% and 500%.</p>
+      <p><b>Assumed, not documented:</b> that the game counts offline earnings with the population growing while you are away, how fast the running chicken bonus climbs, and that you can afford all research on every leg. Drones, gifts and boosts running out mid-leg are left out. Because of the 0.21 power, being wrong by a factor of 2 in earnings changes the soul eggs by 16%.</p>
+    </div>
+  </details>
+
+  <footer>Game data from <a href="https://github.com/carpetsage/egg">wasmegg-carpet</a> (MIT). Soul egg formula and strategies from the <a href="https://egg-inc.fandom.com/wiki/Prestige">Egg, Inc. wiki</a>. Not affiliated with Auxbrain.</footer>
+</main>
+<script src="../shared/protobuf.min.js"></script>
+<script src="sim.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

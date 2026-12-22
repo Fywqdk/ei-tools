@@ -1,0 +1,6 @@
+/* The menu shared by all pages; colours come from each page's own variables. */
+.site { display:flex; flex-wrap:wrap; gap:4px 18px; align-items:center; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); font-size:14px; }
+.site a { color:var(--muted); text-decoration:none; padding:4px 0; border-bottom:2px solid transparent; }
+.site a:hover { color:var(--fg); } .site a:first-child { font-weight:700; color:var(--fg); }
+.site a[aria-current] { color:var(--fg); border-bottom-color:var(--accent); }
+.site a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
