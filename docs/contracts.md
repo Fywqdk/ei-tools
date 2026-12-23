@@ -12,6 +12,12 @@ beyond the player's max are paid in golden eggs at the price of the last level, 
 prices are worked out from the wiki's totals, since prices rise evenly per level; for Prestige Bonus, Hold to Research and
 FTL Drive Upgrades more than one price fits the total, and the most likely one is used.
 
+Contracts are tagged with their season and can be filtered by it. Since Winter 2025 each season gives one Egg of Prophecy at
+a set contract score (CS), depending on the grade the player started the season in; it can still be earned when the season's
+contracts return. The page shows the score so far and estimates when the goal is reached: contracts not played yet, in the
+order they are expected, each giving the median score of the player's latest 20. That date is what the chart uses. A
+season that can't be reached that way is left out of the chart. Goals come from `periodicals/data/contractseasons.json`.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshot-dark.jpg">
   <img alt="Screenshot of Missing Contracts: summary tiles beside a chart of expected Eggs of Prophecy with and without Ultra, filters and the list of missing contracts with egg icons, missing rewards and expected dates" src="screenshot-light.jpg">

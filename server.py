@@ -60,6 +60,7 @@ PERIODICALS = "https://raw.githubusercontent.com/wasmegg-carpet/egg/main/periodi
 REMOTE = {
     "/data/contracts.json": (PERIODICALS + "contracts.json", 15 * 60, None),
     "/data/customeggs.json": (PERIODICALS + "customeggs.json", 15 * 60, None),
+    "/data/seasons.json": (PERIODICALS + "contractseasons.json", 15 * 60, None),
     "/materials/data/materials.json": (
         "https://raw.githubusercontent.com/Fywqdk/ei-tools/main/materials/data/materials.json", 6 * 3600, "materials/data/materials.json"),
 }

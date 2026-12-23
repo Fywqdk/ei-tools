@@ -45,7 +45,7 @@ const EPIC_LAST_PRICE = { hold_to_hatch: [15, 500], epic_hatchery: [20, 1000], e
 
 // Demo mode (?demo): shows a saved snapshot of one account instead of a lookup.
 const DEMO = new URLSearchParams(location.search).has('demo');
-const DATA_URL = { contracts: '../data/contracts.json', customEggs: '../data/customeggs.json' }; // served and cached by server.py
+const DATA_URL = { contracts: '../data/contracts.json', customEggs: '../data/customeggs.json', seasons: '../data/seasons.json' }; // served and cached by server.py
 const DEMO_SNAPSHOT = 'demo-snapshot.json';
 
 let ROOT = null;   // protobuf root
@@ -299,6 +299,60 @@ function predict(entry, nowSec) {
   return { status: 'predicted', date: s.date, ultra: s.ultra, plainDate: s.plainDate, text: `${queue}${ultra}${late}` };
 }
 
+// ---------- contract seasons (as in wasmegg-carpet/egg lib/contract_seasons.ts) ----------
+// Since Winter 2025 the season's contracts hold no PE; instead the season gives one at a set contract score (CS), which
+// depends on the grade the player started the season in. It can still be earned later, when the contracts return.
+const SEASON_CONTRACTS = 13; // one a week
+let SEASONS = new Map(); // id -> { id, name, start, goals: Map<grade, { cxp, amount }> }, oldest first
+
+async function loadSeasons() {
+  const raw = await (await fetch(DATA_URL.seasons)).json();
+  const T = ROOT.lookupType('ei.ContractSeasonInfo');
+  return new Map(raw.map(s => toObj(T, T.decode(b64ToBytes(s.proto)))).filter(s => s.id).sort((a, b) => a.startTime - b.startTime).map(s => {
+    const goals = new Map();
+    for (const g of s.gradeGoals || []) {
+      const goal = (g.goals || []).find(x => x.rewardType === RT.PE);
+      if (goal) goals.set(g.grade, { cxp: goal.cxp || 0, amount: goal.rewardAmount || 0 });
+    }
+    return [s.id, { id: s.id, name: s.name || s.id, start: s.startTime || 0, goals }];
+  }));
+}
+
+// The player's standing in every season with a PE, newest first, or null if the backup doesn't tell (the demo).
+// t and tFree: when the PE is expected with and without Ultra, if the player plays the season's contracts as they
+// come and scores as usual (typicalCS) on each; null if the contracts left aren't enough.
+function seasonStatus(state, now) {
+  if (!state.seasons) return null;
+  const out = [];
+  for (const s of SEASONS.values()) {
+    if (!s.goals.size || s.start > now) continue;
+    const own = state.seasons.get(s.id) || {}, goal = s.goals.get(own.grade || state.detectedGrade);
+    if (!goal) continue;
+    const score = own.score || 0, contracts = [...CATALOG.byId].filter(([, e]) => e.latest.seasonId === s.id);
+    const row = { id: s.id, name: s.name, goal, score, played: contracts.filter(([id]) => state.scored.has(id)).length,
+      earned: (own.given ?? score) >= goal.cxp, reached: score >= goal.cxp, t: null, tFree: null };
+    out.push(row);
+    if (row.earned) continue;
+    if (row.reached) { row.t = row.tFree = now; continue; }
+    const runs = contracts.filter(([id]) => !state.scored.has(id)).map(([id, e]) => {
+      const p = predict(e, now);
+      const t = state.coops.has(id) || p.status === 'now' ? now : p.date ? Math.max(p.date, now) : Infinity;
+      return { t, tFree: !p.ultra ? t : p.plainDate ? Math.max(p.plainDate, now) : Infinity };
+    });
+    for (let i = contracts.length; i < SEASON_CONTRACTS; i++) { // the current season's coming contracts
+      const t = s.start + i * 7 * DAY;
+      if (t > now) runs.push({ t, tFree: t });
+    }
+    row.left = runs.length;
+    row.need = state.typicalCS ? Math.ceil((goal.cxp - score) / state.typicalCS) : Infinity;
+    for (const k of ['t', 'tFree']) {
+      const t = runs.map(r => r[k]).sort((a, b) => a - b)[row.need - 1];
+      row[k] = isFinite(t) ? t : null;
+    }
+  }
+  return out.reverse();
+}
+
 // ---------- analysis ----------
 function analyze(backup, archive) {
   const active = backup.contracts?.contracts || [];
@@ -322,7 +376,13 @@ function analyze(backup, archive) {
   const g = backup.game || {};
   const currentPE = g.eggsOfProphecy != null ? (g.eggsOfProphecy || 0) + (g.unclaimedEggsOfProphecy || 0) : null;
   const epic = g.epicResearch ? new Map(g.epicResearch.map(r => [r.id, r.level || 0])) : null;
-  return { played, detectedGrade, name: backup.userName, active: running, coops: new Map(), eggFarm, currentPE, epic };
+  const cpi = backup.contracts?.lastCpi;
+  const seasons = cpi ? new Map((cpi.seasonProgress || []).map(s => [s.seasonId, { grade: s.startingGrade, score: s.totalCxp, given: s.cxpLastRewardGiven }])) : null;
+  const evaluated = past.filter(lc => lc.evaluation?.cxp > 0).sort((a, b) => (b.timeAccepted || 0) - (a.timeAccepted || 0));
+  const scored = new Set(evaluated.map(lc => lc.contract?.identifier ?? lc.contractIdentifier));
+  const recent = evaluated.slice(0, 20).map(lc => lc.evaluation.cxp).sort((a, b) => a - b);
+  const typicalCS = recent[Math.floor(recent.length / 2)] || 0; // median
+  return { played, detectedGrade, name: backup.userName, active: running, coops: new Map(), eggFarm, currentPE, epic, seasons, scored, typicalCS };
 }
 
 function colleggtibleFor(c, state) {
@@ -444,12 +504,18 @@ function render() {
   const showNever = $('#f-never').checked, showInc = $('#f-incomplete').checked;
   const peOnly = $('#f-pe').checked;
   const allRows = buildRows(STATE, grade);
-  renderPEChart(allRows);
+  const seasons = seasonStatus(STATE, Date.now() / 1000);
+  renderPEChart(allRows, seasons);
+  renderSeasons(seasons);
+  const openSeasons = new Set((seasons || []).filter(s => !s.earned).map(s => s.id));
   let rows = allRows.filter(r => (r.kind === 'never' ? showNever : showInc));
   if (peOnly) rows = rows.filter(r => r.missingGoals.some(g => g.rewardType === RT.PE));
   const ceggFilter = $('#f-cegg')?.value || 'all';
   if (ceggFilter === 'any') rows = rows.filter(r => r.cegg);
   if (ceggFilter === 'notmax') rows = rows.filter(r => r.cegg && !r.cegg.maxed);
+  const seasonFilter = $('#f-season').value;
+  if (seasonFilter === 'open') rows = rows.filter(r => openSeasons.has(r.contract.seasonId));
+  else if (seasonFilter !== 'all') rows = rows.filter(r => r.contract.seasonId === seasonFilter);
   const sort = $('#sort').value;
   rows.sort((a, b) => {
     if (sort === 'pe') return pe(b) - pe(a);
@@ -482,7 +548,7 @@ function render() {
     const coop = c.maxCoopSize > 1 ? `Co-op (${c.maxCoopSize})` : 'Solo';
     return `<tr>
       <td><div class="name"><img class="egg" src="${esc(eggIcon(c))}" alt="" title="${esc(eggName(c))}" width="28" height="28" loading="lazy">${esc(c.name)}${c.ccOnly ? ' <span class="tag" title="Latest release required Ultra">Last Ultra</span>' : ''}</div>
-          <div class="sub">${esc(r.id)} · ${esc(eggName(c))} · ${coop}</div>${r.cegg ? ceggTag(r.cegg) : ''}</td>
+          <div class="sub">${esc(r.id)} · ${esc(eggName(c))} · ${coop}</div>${seasonTag(c.seasonId, seasons)}${r.cegg ? ceggTag(r.cegg) : ''}</td>
       <td><span class="tag ${r.kind}">${r.kind === 'never' ? 'Never played' : `${r.done}/${r.goals.length} goals`}</span>${r.coop ? coopTag(r.coop) : ''}</td>
       <td><ul class="rewards">${r.missingGoals.map(g => `<li class="${g.rewardType === RT.PE ? 'pe' : ''}">${esc(rewardText(g))}${STATE.epic && g.rewardType === RT.EPIC && epicGold(g.rewardSubType, g.rewardAmount) ? ` <span class="sub">= ${fmt(epicGold(g.rewardSubType, g.rewardAmount))} golden eggs</span>` : ''}</li>`).join('')}</ul></td>
       <td>${r.coop ? coopCell(r.coop) : `<div class="pred ${p.status}">${p.date ? fmtDate(p.date) : '–'}</div>
@@ -503,6 +569,33 @@ function ceggTag(e) {
   const have = e.tier ? `tier ${e.tier}/4 (${buffText(e.effect, e.values[e.tier - 1])})` : 'not started';
   return `<div><span class="tag cegg ${e.maxed ? 'maxed' : ''}" title="Colleggtible ${esc(e.name)}: ${esc(have)}; ${esc(next)}">`
     + `Colleggtible · ${esc(e.effect)} · ${e.maxed ? 'maxed ✓' : `${e.tier}/4`}</span></div>`;
+}
+function seasonTag(id, seasons) {
+  if (!id) return '';
+  const name = SEASONS.get(id)?.name || titleCase(id), s = seasons?.find(x => x.id === id);
+  if (!s) return `<div><span class="tag season">${esc(name)}</span></div>`;
+  return `<div><span class="tag season${s.earned ? '' : ' open'}" title="${esc(s.earned ? 'You have this season’s Egg of Prophecy' : `Counts towards this season’s Egg of Prophecy: ${fmt(s.score)} of ${fmt(s.goal.cxp)} CS`)}">`
+    + `${esc(name)} · ${s.earned ? 'PE ✓' : 'PE missing'}</span></div>`;
+}
+function renderSeasons(seasons) {
+  const sel = $('#f-season'), old = sel.value;
+  const options = [['all', 'All contracts'], ...(seasons ? [['open', 'Season PE missing']] : []), ...[...SEASONS.values()].reverse().map(s => [s.id, s.name])];
+  sel.innerHTML = options.map(([v, text]) => `<option value="${esc(v)}">${esc(text)}</option>`).join('');
+  sel.value = options.some(([v]) => v === old) ? old : 'all';
+  $('#seasons').hidden = !seasons?.length;
+  if (!seasons?.length) return;
+  const earned = seasons.filter(s => s.earned), open = seasons.filter(s => !s.earned);
+  $('#season-head').textContent = `Season Eggs of Prophecy: ${earned.length} of ${seasons.length} earned`;
+  $('#season-list').innerHTML = open.map(s => {
+    const toGo = s.goal.cxp - s.score;
+    const when = !s.t && !s.tFree ? null : s.t === s.tFree ? `expected ${fmtDate(s.t)}` : `expected ${s.t ? fmtDate(s.t) : '–'}, without Ultra ${s.tFree ? fmtDate(s.tFree) : '–'}`;
+    const plan = s.reached ? 'Reached – collect it in the game'
+      : !STATE.typicalCS ? `${fmt(toGo)} CS to go`
+      : `${fmt(toGo)} CS to go, about ${s.need} contract${s.need === 1 ? '' : 's'} · ${when || (s.left ? `only ${s.left} left to play, so you also need higher scores or replays` : 'all played, so it takes replays with a higher score')}`;
+    return `<div class="season-row"><b>${esc(s.name)}</b><span class="meter"><i style="width:${Math.min(100, 100 * s.score / s.goal.cxp).toFixed(1)}%"></i></span>
+      <span>${fmt(s.score)} / ${fmt(s.goal.cxp)} CS</span><span class="sub">${s.played}/${SEASON_CONTRACTS} contracts played · ${plan}</span></div>`;
+  }).join('') + (earned.length ? `<p class="sub">Earned: ${earned.map(s => esc(s.name)).join(', ')}</p>` : '')
+    + (open.length && STATE.typicalCS ? `<p class="sub">Estimated from your usual score of ${fmt(STATE.typicalCS)} CS per contract (median of your latest 20), counting contracts you haven't played yet.</p>` : '');
 }
 function ceggMaxedCount() {
   if (!CUSTOM_EGGS || !STATE) return 0;
@@ -537,9 +630,17 @@ const pe = r => r.missingGoals.filter(g => g.rewardType === RT.PE).reduce((a, g)
 // ---------- expected PE chart ----------
 // Each missing PE reward is counted on the day its contract is expected (an active
 // co-op counts now). "Without Ultra" counts a contract expected as Ultra-only at its
-// next non-Ultra run instead. Events: { t, amount, all, free } – which lines they add to.
-function peEvents(rows, nowSec) {
+// next non-Ultra run instead. A season's PE counts when enough of its contracts have returned. Events: { t, amount, all, free } – which lines they add to.
+function peEvents(rows, seasons, nowSec) {
   const ev = [];
+  for (const s of seasons || []) {
+    const e = { amount: s.goal.amount, name: `${s.name} season` };
+    if (s.t && s.t === s.tFree) ev.push({ ...e, t: s.t, all: true, free: true });
+    else {
+      if (s.t) ev.push({ ...e, t: s.t, all: true, free: false, name: `${e.name} (Ultra)` });
+      if (s.tFree) ev.push({ ...e, t: s.tFree, all: false, free: true, name: `${e.name} (without Ultra)` });
+    }
+  }
   for (const r of rows) {
     const amount = pe(r);
     if (!amount) continue;
@@ -559,11 +660,11 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const monthFmt = new Intl.DateTimeFormat('en-GB', { month: 'short', year: '2-digit' });
 const yearFmt = new Intl.DateTimeFormat('en-GB', { year: 'numeric' });
 
-function renderPEChart(rows) {
+function renderPEChart(rows, seasons) {
   const box = $('#pe-chart');
   if (!box) return;
   const now = Date.now() / 1000;
-  const ev = peEvents(rows, now);
+  const ev = peEvents(rows, seasons, now);
   const base = STATE.currentPE ?? 0;
   const yLabel = STATE.currentPE != null ? 'Eggs of Prophecy' : 'PE gained';
   if (!ev.length) { box.innerHTML = `<h2>Expected ${yLabel}</h2><p class="empty">No missing PE at this grade 🎉</p>`; return; }
@@ -678,6 +779,9 @@ async function loadShared() {
   if (!CUSTOM_EGGS) {
     try { CUSTOM_EGGS = await loadCustomEggs(); } catch (err) { console.warn('custom eggs:', err); CUSTOM_EGGS = new Map(); }
   }
+  if (!SEASONS.size) {
+    try { SEASONS = await loadSeasons(); } catch (err) { console.warn('seasons:', err); }
+  }
   SCHEDULE = buildSchedule(CATALOG, Date.now() / 1000);
 }
 
@@ -692,6 +796,7 @@ async function runDemo() {
       played: new Map(snap.played.map(([id, goals]) => [id, { numGoalsAchieved: goals }])),
       coops: new Map(snap.coops.map(c => [c.id, { ...c, status: c.status && { ...c.status, eta: c.status.eta ?? Infinity } }])),
       eggFarm: new Map(snap.eggFarm || []), currentPE: snap.pe ?? null, epic: snap.epic ? new Map(snap.epic) : null,
+      seasons: snap.seasons ? new Map(snap.seasons) : null, scored: new Set(snap.scored || []), typicalCS: snap.typicalCS || 0,
     };
     $('#grade').value = String(STATE.detectedGrade);
     const taken = new Date(snap.takenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -709,6 +814,7 @@ window.exportSnapshot = () => JSON.stringify({
   played: [...STATE.played].map(([id, lc]) => [id, lc.numGoalsAchieved || 0]),
   coops: [...STATE.coops].map(([id, c]) => ({ id, code: c.code, url: c.url, status: c.status ? { ...c.status, eta: isFinite(c.status.eta) ? c.status.eta : null } : null })),
   eggFarm: [...STATE.eggFarm], pe: STATE.currentPE, epic: STATE.epic && [...STATE.epic],
+  seasons: STATE.seasons && [...STATE.seasons], scored: [...STATE.scored], typicalCS: STATE.typicalCS,
 });
 
 function setStatus(html, isError = false) { const s = $('#status'); s.innerHTML = html; s.classList.toggle('error', isError); }
@@ -726,6 +832,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const img = e.target;
     if (img instanceof HTMLImageElement && img.classList.contains('egg') && img.src !== EGG_ICON_FALLBACK) img.src = EGG_ICON_FALLBACK;
   }, true);
-  for (const id of ['#grade', '#sort', '#f-never', '#f-incomplete', '#f-pe', '#f-cegg']) $(id)?.addEventListener('change', render);
+  for (const id of ['#grade', '#sort', '#f-never', '#f-incomplete', '#f-pe', '#f-cegg', '#f-season']) $(id)?.addEventListener('change', render);
   if (DEMO) runDemo();
 });
