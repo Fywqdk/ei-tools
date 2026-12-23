@@ -7,7 +7,10 @@ colleggtible egg show the player's tier for that egg, and can be filtered to col
 that aren't maxed yet. A chart beside the summary shows the player's expected Eggs of
 Prophecy over time, with and without Ultra (without Ultra, a contract expected as
 Ultra-only counts at its next non-Ultra run, which the list also shows). The tiles add up the missing
-rewards for the contracts the filters show, and a list below them names the boosts and epic research.
+rewards for the contracts the filters show, and a list below them names the boosts and epic research. Epic research levels
+beyond the player's max are paid in golden eggs at the price of the last level, per the wiki's Contracts page. Those
+prices are worked out from the wiki's totals, since prices rise evenly per level; for Prestige Bonus, Hold to Research and
+FTL Drive Upgrades more than one price fits the total, and the most likely one is used.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshot-dark.jpg">

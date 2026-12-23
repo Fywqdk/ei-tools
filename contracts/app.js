@@ -34,6 +34,15 @@ const BOOST_NAMES = { jimbos_blue: "Jimbo's excellent (2x 1h)", jimbos_blue_v2: 
   boost_beacon_orange: 'Legendary boost beacon (50x 10m)', soul_mirror_blue: 'Soul mirror (10m)', soul_mirror_purple: 'Epic soul mirror (1h)',
   soul_mirror_orange: 'Legendary soul mirror (1d)', quantum_bulb: 'Quantum warming bulb', dilithium_bulb: 'Dilithium warming bulb' };
 
+// Epic research: id -> [max level, golden eggs for the last level]. Reward levels beyond the max pay that price each
+// (wiki, Contracts, "Reward Types"). The wiki only gives the total price; prices rise evenly per level, which gives the last one.
+const EPIC_LAST_PRICE = { hold_to_hatch: [15, 500], epic_hatchery: [20, 1000], epic_internal_incubators: [20, 10000],
+  video_doubler_time: [12, 5000], epic_clucking: [20, 10000], epic_multiplier: [100, 10000], cheaper_contractors: [10, 4000],
+  bust_unions: [10, 4000], cheaper_research: [10, 8000], silo_capacity: [20, 2000], int_hatch_sharing: [10, 2500],
+  int_hatch_calm: [20, 10000], accounting_tricks: [20, 10000], soul_eggs: [140, 5000], prestige_bonus: [20, 20000],
+  drone_rewards: [20, 2000], epic_egg_laying: [20, 50000], transportation_lobbyist: [30, 5000], prophecy_bonus: [5, 1000000],
+  hold_to_research: [20, 20000], afx_mission_time: [60, 200000], afx_mission_capacity: [10, 1000000] };
+
 // Demo mode (?demo): shows a saved snapshot of one account instead of a lookup.
 const DEMO = new URLSearchParams(location.search).has('demo');
 const DATA_URL = { contracts: '../data/contracts.json', customEggs: '../data/customeggs.json' }; // served and cached by server.py
@@ -312,7 +321,8 @@ function analyze(backup, archive) {
   }
   const g = backup.game || {};
   const currentPE = g.eggsOfProphecy != null ? (g.eggsOfProphecy || 0) + (g.unclaimedEggsOfProphecy || 0) : null;
-  return { played, detectedGrade, name: backup.userName, active: running, coops: new Map(), eggFarm, currentPE };
+  const epic = g.epicResearch ? new Map(g.epicResearch.map(r => [r.id, r.level || 0])) : null;
+  return { played, detectedGrade, name: backup.userName, active: running, coops: new Map(), eggFarm, currentPE, epic };
 }
 
 function colleggtibleFor(c, state) {
@@ -370,6 +380,13 @@ function rewardText(g) {
     case RT.CASH: return `${fmt(amt)} Cash`;
     default: return `${fmt(amt)} ${sub || 'Unknown'}`;
   }
+}
+// Golden eggs for `amount` reward levels of an epic research: only the levels beyond the max count.
+// Without known levels (the demo), everything counts as maxed.
+function epicGold(sub, amount) {
+  const [max, price] = Object.hasOwn(EPIC_LAST_PRICE, sub) ? EPIC_LAST_PRICE[sub] : [0, 0];
+  const left = STATE.epic ? Math.max(0, max - (STATE.epic.get(sub) || 0)) : 0;
+  return Math.max(0, amount - left) * price;
 }
 // What the summary tiles don't spell out: which boosts and epic research, and rarer rewards, added up per kind.
 const TILE_TYPES = [RT.GOLD, RT.PE, RT.ARTIFACT_CASE, RT.SHELL_SCRIPT, RT.PIGGY_FILL, RT.PIGGY_LVL]; // have their own tile
@@ -443,21 +460,22 @@ function render() {
   });
 
   const goals = rows.flatMap(r => r.missingGoals);
+  const other = otherRewards(goals);
+  const epicGE = other.flatMap(([, list]) => list).reduce((s, k) => s + (k.type === RT.EPIC ? epicGold(k.sub, k.amount) : 0), 0);
   const total = type => goals.reduce((s, g) => s + (g.rewardType === type ? g.rewardAmount || 0 : 0), 0);
   const tile = (type, label) => `<div class="stat"><b>${fmt(total(type))}</b><span>${label}</span></div>`;
   $('#summary').innerHTML = `
     <div class="stat"><b>${rows.length}</b><span>contracts missing</span></div>
     <div class="stat"><b>${rows.filter(r => r.kind === 'never').length}</b><span>never played</span></div>
     <div class="stat"><b>${rows.filter(r => r.kind === 'incomplete').length}</b><span>incomplete</span></div>
-    ${tile(RT.PE, 'Eggs of Prophecy')}${tile(RT.GOLD, 'Golden eggs')}
+    ${tile(RT.PE, 'Eggs of Prophecy')}${tile(RT.GOLD, `Golden eggs${epicGE ? `<br>+ ${fmt(epicGE)} ${STATE.epic ? 'from' : 'with'} maxed epic research` : ''}`)}
     <div class="stat" title="${esc(ceggSummaryTitle())}"><b>${ceggMaxedCount()}/${CUSTOM_EGGS?.size ?? 0}</b><span>colleggtibles maxed</span></div>
     ${tile(RT.BOOST, 'boosts')}${tile(RT.ARTIFACT_CASE, 'artifact cases')}${tile(RT.SHELL_SCRIPT, 'tickets')}
     ${tile(RT.EPIC, 'epic research levels')}${tile(RT.PIGGY_FILL, 'piggy bank eggs')}${tile(RT.PIGGY_LVL, 'piggy levels')}`;
 
-  const other = otherRewards(goals);
   $('#other-rewards').hidden = !other.length;
   $('#other-list').innerHTML = other.map(([label, list]) =>
-    `<dt>${label}</dt><dd>${list.map(k => `<span><b>${fmt(k.amount)}</b> ${esc(otherName(k))}</span>`).join('')}</dd>`).join('');
+    `<dt>${label}</dt><dd>${list.map(k => `<span><b>${fmt(k.amount)}</b> ${esc(otherName(k))}${k.type === RT.EPIC && epicGold(k.sub, k.amount) ? ` <span class="sub">= ${fmt(epicGold(k.sub, k.amount))} golden eggs</span>` : ''}</span>`).join('')}</dd>`).join('');
 
   $('#rows').innerHTML = rows.map(r => {
     const c = r.contract, p = r.prediction;
@@ -466,7 +484,7 @@ function render() {
       <td><div class="name"><img class="egg" src="${esc(eggIcon(c))}" alt="" title="${esc(eggName(c))}" width="28" height="28" loading="lazy">${esc(c.name)}${c.ccOnly ? ' <span class="tag" title="Latest release required Ultra">Last Ultra</span>' : ''}</div>
           <div class="sub">${esc(r.id)} · ${esc(eggName(c))} · ${coop}</div>${r.cegg ? ceggTag(r.cegg) : ''}</td>
       <td><span class="tag ${r.kind}">${r.kind === 'never' ? 'Never played' : `${r.done}/${r.goals.length} goals`}</span>${r.coop ? coopTag(r.coop) : ''}</td>
-      <td><ul class="rewards">${r.missingGoals.map(g => `<li class="${g.rewardType === RT.PE ? 'pe' : ''}">${esc(rewardText(g))}</li>`).join('')}</ul></td>
+      <td><ul class="rewards">${r.missingGoals.map(g => `<li class="${g.rewardType === RT.PE ? 'pe' : ''}">${esc(rewardText(g))}${STATE.epic && g.rewardType === RT.EPIC && epicGold(g.rewardSubType, g.rewardAmount) ? ` <span class="sub">= ${fmt(epicGold(g.rewardSubType, g.rewardAmount))} golden eggs</span>` : ''}</li>`).join('')}</ul></td>
       <td>${r.coop ? coopCell(r.coop) : `<div class="pred ${p.status}">${p.date ? fmtDate(p.date) : '–'}</div>
           <div class="sub">${esc(p.text)} · ${r.offerings}× released</div>`}</td>
     </tr>`;
@@ -673,7 +691,7 @@ async function runDemo() {
       name: snap.name, detectedGrade: snap.grade, active: [],
       played: new Map(snap.played.map(([id, goals]) => [id, { numGoalsAchieved: goals }])),
       coops: new Map(snap.coops.map(c => [c.id, { ...c, status: c.status && { ...c.status, eta: c.status.eta ?? Infinity } }])),
-      eggFarm: new Map(snap.eggFarm || []), currentPE: snap.pe ?? null,
+      eggFarm: new Map(snap.eggFarm || []), currentPE: snap.pe ?? null, epic: snap.epic ? new Map(snap.epic) : null,
     };
     $('#grade').value = String(STATE.detectedGrade);
     const taken = new Date(snap.takenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -690,7 +708,7 @@ window.exportSnapshot = () => JSON.stringify({
   takenAt: new Date().toISOString(), name: STATE.name, grade: STATE.detectedGrade,
   played: [...STATE.played].map(([id, lc]) => [id, lc.numGoalsAchieved || 0]),
   coops: [...STATE.coops].map(([id, c]) => ({ id, code: c.code, url: c.url, status: c.status ? { ...c.status, eta: isFinite(c.status.eta) ? c.status.eta : null } : null })),
-  eggFarm: [...STATE.eggFarm], pe: STATE.currentPE,
+  eggFarm: [...STATE.eggFarm], pe: STATE.currentPE, epic: STATE.epic && [...STATE.epic],
 });
 
 function setStatus(html, isError = false) { const s = $('#status'); s.innerHTML = html; s.classList.toggle('error', isError); }
