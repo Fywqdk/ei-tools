@@ -14,7 +14,9 @@ FTL Drive Upgrades more than one price fits the total, and the most likely one i
 
 Contracts are tagged with their season and can be filtered by it. Since Winter 2025 each season gives one Egg of Prophecy at
 a set contract score (CS), depending on the grade the player started the season in; it can still be earned when the season's
-contracts return. The page shows the score so far and estimates when the goal is reached: contracts not played yet, in the
+contracts return. The game no longer sends the
+season totals with the backup, so the page adds up the best score of each of the season's contracts, and takes the
+starting grade from the first one played. The page shows the score so far and estimates when the goal is reached: contracts not played yet, in the
 order they are expected, each giving the median score of the player's latest 20. That date is what the chart uses. A
 season that can't be reached that way is left out of the chart. Goals come from `periodicals/data/contractseasons.json`.
 

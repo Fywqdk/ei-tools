@@ -318,7 +318,30 @@ async function loadSeasons() {
   }));
 }
 
-// The player's standing in every season with a PE, newest first, or null if the backup doesn't tell (the demo).
+// Score per season: Map<season id, { grade, score, given }>, or null if no contract has a score. The game's backup no
+// longer holds the season totals (lastCpi), so they are added up from the contracts: the best score of each, and the
+// grade of the first one played, which sets the season's goals. The game's own numbers are used if they are there.
+function seasonScores(contracts, official) {
+  if (official?.length) return new Map(official.map(s => [s.seasonId, { grade: s.startingGrade, score: s.totalCxp, given: s.cxpLastRewardGiven }]));
+  const best = new Map(); // contract id -> its best score
+  const out = new Map();
+  for (const lc of contracts) {
+    const id = lc.contract?.identifier ?? lc.contractIdentifier, cxp = lc.evaluation?.cxp;
+    const season = lc.contract?.seasonId || CATALOG.byId.get(id)?.latest.seasonId;
+    if (!(cxp > 0)) continue;
+    const before = best.get(id) || 0;
+    best.set(id, Math.max(before, cxp));
+    if (!season) continue;
+    const s = out.get(season) || { score: 0, first: Infinity };
+    s.score += best.get(id) - before;
+    const at = lc.timeAccepted || Infinity, grade = lc.grade || lc.evaluation.grade;
+    if (grade && (!s.grade || at < s.first)) { s.grade = grade; s.first = at; }
+    out.set(season, s);
+  }
+  return best.size ? out : null;
+}
+
+// The player's standing in every season with a PE, newest first, or null if the scores are unknown (the demo).
 // t and tFree: when the PE is expected with and without Ultra, if the player plays the season's contracts as they
 // come and scores as usual (typicalCS) on each; null if the contracts left aren't enough.
 function seasonStatus(state, now) {
@@ -376,8 +399,7 @@ function analyze(backup, archive) {
   const g = backup.game || {};
   const currentPE = g.eggsOfProphecy != null ? (g.eggsOfProphecy || 0) + (g.unclaimedEggsOfProphecy || 0) : null;
   const epic = g.epicResearch ? new Map(g.epicResearch.map(r => [r.id, r.level || 0])) : null;
-  const cpi = backup.contracts?.lastCpi;
-  const seasons = cpi ? new Map((cpi.seasonProgress || []).map(s => [s.seasonId, { grade: s.startingGrade, score: s.totalCxp, given: s.cxpLastRewardGiven }])) : null;
+  const seasons = seasonScores([...past, ...active], backup.contracts?.lastCpi?.seasonProgress);
   const evaluated = past.filter(lc => lc.evaluation?.cxp > 0).sort((a, b) => (b.timeAccepted || 0) - (a.timeAccepted || 0));
   const scored = new Set(evaluated.map(lc => lc.contract?.identifier ?? lc.contractIdentifier));
   const recent = evaluated.slice(0, 20).map(lc => lc.evaluation.cxp).sort((a, b) => a - b);
@@ -582,8 +604,12 @@ function renderSeasons(seasons) {
   const options = [['all', 'All contracts'], ...(seasons ? [['open', 'Season PE missing']] : []), ...[...SEASONS.values()].reverse().map(s => [s.id, s.name])];
   sel.innerHTML = options.map(([v, text]) => `<option value="${esc(v)}">${esc(text)}</option>`).join('');
   sel.value = options.some(([v]) => v === old) ? old : 'all';
-  $('#seasons').hidden = !seasons?.length;
-  if (!seasons?.length) return;
+  $('#seasons').hidden = DEMO && !seasons;
+  if (!seasons?.length) {
+    $('#season-head').textContent = 'Season Eggs of Prophecy';
+    $('#season-list').innerHTML = `<p class="sub">${seasons ? 'The season list could not be loaded. Try again later.' : 'No contract scores in the data from the game, so the season status is unknown.'}</p>`;
+    return;
+  }
   const earned = seasons.filter(s => s.earned), open = seasons.filter(s => !s.earned);
   $('#season-head').textContent = `Season Eggs of Prophecy: ${earned.length} of ${seasons.length} earned`;
   $('#season-list').innerHTML = open.map(s => {
@@ -595,7 +621,8 @@ function renderSeasons(seasons) {
     return `<div class="season-row"><b>${esc(s.name)}</b><span class="meter"><i style="width:${Math.min(100, 100 * s.score / s.goal.cxp).toFixed(1)}%"></i></span>
       <span>${fmt(s.score)} / ${fmt(s.goal.cxp)} CS</span><span class="sub">${s.played}/${SEASON_CONTRACTS} contracts played · ${plan}</span></div>`;
   }).join('') + (earned.length ? `<p class="sub">Earned: ${earned.map(s => esc(s.name)).join(', ')}</p>` : '')
-    + (open.length && STATE.typicalCS ? `<p class="sub">Estimated from your usual score of ${fmt(STATE.typicalCS)} CS per contract (median of your latest 20), counting contracts you haven't played yet.</p>` : '');
+    + (open.length && STATE.typicalCS ? `<p class="sub">Estimated from your usual score of ${fmt(STATE.typicalCS)} CS per contract (median of your latest 20), counting contracts you haven't played yet.</p>` : '')
+    + '<p class="sub">Season scores are added up from your contracts and may differ slightly from the game.</p>';
 }
 function ceggMaxedCount() {
   if (!CUSTOM_EGGS || !STATE) return 0;
