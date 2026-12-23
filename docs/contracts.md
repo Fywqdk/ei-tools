@@ -78,5 +78,7 @@ This app stands on the shoulders of other people's work:
 
   Wasmegg-Carpet is released under the MIT licence; the original licence text is
   in [`LICENSE-wasmegg`](../LICENSE-wasmegg).
+- **[The Egg, Inc. wiki](https://egg-inc.fandom.com/wiki/Contracts)** and its editors – what maxed epic
+  research pays in golden eggs, and how season rewards work.
 
 Not affiliated with Auxbrain. Egg, Inc. is a trademark of Auxbrain Inc.
