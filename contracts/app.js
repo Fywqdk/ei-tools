@@ -463,12 +463,12 @@ function render() {
   const other = otherRewards(goals);
   const epicGE = other.flatMap(([, list]) => list).reduce((s, k) => s + (k.type === RT.EPIC ? epicGold(k.sub, k.amount) : 0), 0);
   const total = type => goals.reduce((s, g) => s + (g.rewardType === type ? g.rewardAmount || 0 : 0), 0);
-  const tile = (type, label) => `<div class="stat"><b>${fmt(total(type))}</b><span>${label}</span></div>`;
+  const tile = (type, label, extra = 0) => `<div class="stat"><b>${fmt(total(type) + extra)}</b><span>${label}</span></div>`;
   $('#summary').innerHTML = `
     <div class="stat"><b>${rows.length}</b><span>contracts missing</span></div>
     <div class="stat"><b>${rows.filter(r => r.kind === 'never').length}</b><span>never played</span></div>
     <div class="stat"><b>${rows.filter(r => r.kind === 'incomplete').length}</b><span>incomplete</span></div>
-    ${tile(RT.PE, 'Eggs of Prophecy')}${tile(RT.GOLD, `Golden eggs${epicGE ? `<br>+ ${fmt(epicGE)} ${STATE.epic ? 'from' : 'with'} maxed epic research` : ''}`)}
+    ${tile(RT.PE, 'Eggs of Prophecy')}${tile(RT.GOLD, `Golden eggs${epicGE ? `, incl. ${fmt(epicGE)} ${STATE.epic ? 'from maxed epic research' : 'if epic research is maxed'}` : ''}`, epicGE)}
     <div class="stat" title="${esc(ceggSummaryTitle())}"><b>${ceggMaxedCount()}/${CUSTOM_EGGS?.size ?? 0}</b><span>colleggtibles maxed</span></div>
     ${tile(RT.BOOST, 'boosts')}${tile(RT.ARTIFACT_CASE, 'artifact cases')}${tile(RT.SHELL_SCRIPT, 'tickets')}
     ${tile(RT.EPIC, 'epic research levels')}${tile(RT.PIGGY_FILL, 'piggy bank eggs')}${tile(RT.PIGGY_LVL, 'piggy levels')}`;
