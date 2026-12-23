@@ -54,6 +54,11 @@
          font-size:12.5px; box-shadow:0 2px 8px rgba(0,0,0,.12); pointer-events:none; width:max-content; max-width:min(240px, 70%); }
   .tip b { font-variant-numeric:tabular-nums; }
   .stat span { color:var(--muted); font-size:13px; }
+  #other-rewards { margin-top:8px; } #other-rewards summary { cursor:pointer; font-size:14px; font-weight:600; }
+  #other-list { display:grid; grid-template-columns:max-content 1fr; gap:8px 16px; margin:10px 0 2px; font-size:13.5px; }
+  #other-list dt { color:var(--muted); } #other-list dd { margin:0; display:flex; flex-wrap:wrap; gap:4px 18px; }
+  #other-list b { font-variant-numeric:tabular-nums; }
+  @media (max-width:760px) { #other-list { grid-template-columns:1fr; gap:2px; } #other-list dd { margin-bottom:10px; } }
   .tablewrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
   table { width:100%; border-collapse:collapse; min-width:720px; }
   th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -100,6 +105,7 @@
       <div id="summary"></div>
       <div id="pe-chart" class="chart"></div>
     </div>
+    <details id="other-rewards" class="chart"><summary>Which boosts and epic research?</summary><dl id="other-list"></dl></details>
     <div class="controls">
       <label>Grade <select id="grade"><option value="1">C</option><option value="2">B</option><option value="3">A</option><option value="4">AA</option><option value="5">AAA</option></select></label>
       <label>Sort <select id="sort"><option value="pred">Expected date</option><option value="pe">Most PE</option><option value="name">Name</option></select></label>

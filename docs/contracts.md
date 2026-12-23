@@ -6,7 +6,8 @@ first, with a link to the coop tracker and the expected completion time. Contrac
 colleggtible egg show the player's tier for that egg, and can be filtered to colleggtibles
 that aren't maxed yet. A chart beside the summary shows the player's expected Eggs of
 Prophecy over time, with and without Ultra (without Ultra, a contract expected as
-Ultra-only counts at its next non-Ultra run, which the list also shows).
+Ultra-only counts at its next non-Ultra run, which the list also shows). The tiles add up the missing
+rewards for the contracts the filters show, and a list below them names the boosts and epic research.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshot-dark.jpg">

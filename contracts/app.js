@@ -371,6 +371,36 @@ function rewardText(g) {
     default: return `${fmt(amt)} ${sub || 'Unknown'}`;
   }
 }
+// What the summary tiles don't spell out: which boosts and epic research, and rarer rewards, added up per kind.
+const TILE_TYPES = [RT.GOLD, RT.PE, RT.ARTIFACT_CASE, RT.SHELL_SCRIPT, RT.PIGGY_FILL, RT.PIGGY_LVL]; // have their own tile
+const OTHER_GROUPS = [['Boosts', [RT.BOOST]], ['Epic research', [RT.EPIC]], ['Other', null]];
+function otherRewards(goals) {
+  const kinds = new Map();
+  for (const g of goals) {
+    if (TILE_TYPES.includes(g.rewardType) || !g.rewardAmount) continue;
+    const mult = g.rewardType === RT.PIGGY_MULT; // multipliers can't be added up, so count them instead
+    const key = `${g.rewardType}|${g.rewardSubType || ''}|${mult ? g.rewardAmount : ''}`;
+    const k = kinds.get(key) || { type: g.rewardType, sub: g.rewardSubType || '', amount: 0, mult: mult ? g.rewardAmount : 0 };
+    k.amount += mult ? 1 : g.rewardAmount;
+    kinds.set(key, k);
+  }
+  const listed = OTHER_GROUPS.flatMap(([, types]) => types || []);
+  return OTHER_GROUPS.map(([label, types]) => [label, [...kinds.values()].filter(k => (types ? types.includes(k.type) : !listed.includes(k.type)))
+    .sort((a, b) => b.amount - a.amount)]).filter(([, list]) => list.length);
+}
+function otherName({ type, sub, mult }) {
+  switch (type) {
+    case RT.BOOST: return BOOST_NAMES[sub] || sub;
+    case RT.EPIC: return EPIC_NAMES[sub] || sub;
+    case RT.SOUL_EGGS: return 'Soul eggs';
+    case RT.PIGGY_MULT: return `Piggy ×${fmt(mult)}`;
+    case RT.BOOST_TOKEN: return 'Boost tokens';
+    case RT.ARTIFACT: return `Artifact ${sub}`;
+    case RT.VIRTUE_GEM: return 'Virtue gems';
+    case RT.CASH: return 'Cash';
+    default: return sub || 'Unknown';
+  }
+}
 // Egg icons from the asset host used by Wasmegg-Carpet (lib/eggs.ts eggIconPath / lib/utils.ts iconURL).
 const EGG_ICON_HOST = 'https://eggincassets.pages.dev/64/egginc/';
 const EGG_ICON_FALLBACK = EGG_ICON_HOST + 'egg_unknown.png';
@@ -412,15 +442,22 @@ function render() {
     return sa - sb || (a.prediction.date ?? Infinity) - (b.prediction.date ?? Infinity);
   });
 
-  const totalPE = rows.reduce((s, r) => s + pe(r), 0);
-  const totalGE = rows.reduce((s, r) => s + r.missingGoals.filter(g => g.rewardType === RT.GOLD).reduce((a, g) => a + g.rewardAmount, 0), 0);
+  const goals = rows.flatMap(r => r.missingGoals);
+  const total = type => goals.reduce((s, g) => s + (g.rewardType === type ? g.rewardAmount || 0 : 0), 0);
+  const tile = (type, label) => `<div class="stat"><b>${fmt(total(type))}</b><span>${label}</span></div>`;
   $('#summary').innerHTML = `
     <div class="stat"><b>${rows.length}</b><span>contracts missing</span></div>
     <div class="stat"><b>${rows.filter(r => r.kind === 'never').length}</b><span>never played</span></div>
     <div class="stat"><b>${rows.filter(r => r.kind === 'incomplete').length}</b><span>incomplete</span></div>
-    <div class="stat"><b>${fmt(totalPE)}</b><span>Eggs of Prophecy</span></div>
-    <div class="stat"><b>${fmt(totalGE)}</b><span>Golden eggs</span></div>
-    <div class="stat" title="${esc(ceggSummaryTitle())}"><b>${ceggMaxedCount()}/${CUSTOM_EGGS?.size ?? 0}</b><span>colleggtibles maxed</span></div>`;
+    ${tile(RT.PE, 'Eggs of Prophecy')}${tile(RT.GOLD, 'Golden eggs')}
+    <div class="stat" title="${esc(ceggSummaryTitle())}"><b>${ceggMaxedCount()}/${CUSTOM_EGGS?.size ?? 0}</b><span>colleggtibles maxed</span></div>
+    ${tile(RT.BOOST, 'boosts')}${tile(RT.ARTIFACT_CASE, 'artifact cases')}${tile(RT.SHELL_SCRIPT, 'tickets')}
+    ${tile(RT.EPIC, 'epic research levels')}${tile(RT.PIGGY_FILL, 'piggy bank eggs')}${tile(RT.PIGGY_LVL, 'piggy levels')}`;
+
+  const other = otherRewards(goals);
+  $('#other-rewards').hidden = !other.length;
+  $('#other-list').innerHTML = other.map(([label, list]) =>
+    `<dt>${label}</dt><dd>${list.map(k => `<span><b>${fmt(k.amount)}</b> ${esc(otherName(k))}</span>`).join('')}</dd>`).join('');
 
   $('#rows').innerHTML = rows.map(r => {
     const c = r.contract, p = r.prediction;
